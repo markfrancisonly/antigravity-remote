@@ -1,0 +1,7 @@
+# Only image inputs enter the build context; never auth, overrides or Git history.
+*
+!Dockerfile
+!entrypoint.sh
+!healthcheck.sh
+!supervisor.py
+!antigravity-login.sh

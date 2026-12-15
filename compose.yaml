@@ -1,0 +1,72 @@
+name: antigravity
+
+services:
+  antigravity:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        AGY_VERSION: ${ANTIGRAVITY_AGY_VERSION:-1.5.24}
+    # Pulled from GHCR (README "The image"); `bash build.sh` or
+    # `docker compose up -d --build` builds it locally instead.
+    image: ghcr.io/markfrancisonly/antigravity-remote:${DOCKER_ANTIGRAVITY_IMAGE_TAG:-latest}
+    container_name: antigravity
+    hostname: ${ANTIGRAVITY_DEVICE_NAME:-antigravity-docker}
+    restart: always
+    init: true
+    pids_limit: 8192
+    stop_grace_period: 60s
+
+    # Run as root by design. This is a Docker management agent: Antigravity drives
+    # the host Docker daemon via the mounted socket, manages containers that
+    # run as root, and works in /docker (root-owned on the host). Root reaches
+    # the socket directly, so no group_add is needed.
+    # SECURITY: socket access == root on the host. Only expose to trusted use.
+    user: "0:0"
+    working_dir: /docker
+
+    environment:
+      HOME: /root
+      TZ: ${ANTIGRAVITY_TZ:-UTC}
+      DOCKER_HOST: unix:///var/run/docker.sock
+      WORKSPACE_DIR: /docker
+
+      # --- device identity / git ---
+      ANTIGRAVITY_DEVICE_NAME: ${ANTIGRAVITY_DEVICE_NAME:-antigravity-docker}
+      ANTIGRAVITY_GIT_USER_NAME: ${ANTIGRAVITY_GIT_USER_NAME:-}
+      ANTIGRAVITY_GIT_USER_EMAIL: ${ANTIGRAVITY_GIT_USER_EMAIL:-}
+
+      # --- supervision / updates / alerts ---
+      ANTIGRAVITY_RECONNECT_BACKOFF_MIN: ${ANTIGRAVITY_RECONNECT_BACKOFF_MIN:-5}
+      ANTIGRAVITY_RECONNECT_BACKOFF_MAX: ${ANTIGRAVITY_RECONNECT_BACKOFF_MAX:-180}
+      ANTIGRAVITY_STOP_TIMEOUT: ${ANTIGRAVITY_STOP_TIMEOUT:-45}
+      ANTIGRAVITY_NETWORK_PROBE_URL: ${ANTIGRAVITY_NETWORK_PROBE_URL:-https://antigravity.google}
+      ANTIGRAVITY_UPDATE_INTERVAL_HOURS: ${ANTIGRAVITY_UPDATE_INTERVAL_HOURS:-12}
+      ANTIGRAVITY_NOTIFY_URL: ${ANTIGRAVITY_NOTIFY_URL:-}
+      ANTIGRAVITY_NOTIFY_FORMAT: ${ANTIGRAVITY_NOTIFY_FORMAT:-text}
+      ANTIGRAVITY_LOG_LEVEL: ${ANTIGRAVITY_LOG_LEVEL:-info}
+
+    volumes:
+      # Native Antigravity CLI state: credentials, remote identity, projects, conversations.
+      - ./data/antigravity:/root/.gemini
+      # Native Antigravity config (credential-user-scope marker and additional client config).
+      - ./data/antigravity-config:/root/.config/antigravity
+      # Host workspace / container stacks; add extra mounts in compose.override.yaml.
+      - /docker:/docker
+      # Full control of the host Docker daemon (always on).
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/localtime:/etc/localtime:ro
+
+    # Native outbound Google remote control: no listener, ports, or proxy route.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
